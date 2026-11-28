@@ -231,3 +231,12 @@ def test_gemini_error_reason_is_reported_without_key(monkeypatch):
     monkeypatch.setattr(main.httpx, "AsyncClient", FakeGeminiError)
     data = client.post("/health/verify", headers={"x-forwarded-for": "203.0.113.77"}).json()["integrations"]["gemini"]
     assert data["http_status"] == 400 and "API key not valid" in data["reason"] and "AIza" not in data["reason"]
+
+
+def test_chat_context_carries_computed_salinity_class(monkeypatch):
+    monkeypatch.setattr(chat, "KEY", "test-key")
+    monkeypatch.setattr(chat.httpx, "AsyncClient", FakeGemini)
+    client.post("/chat", json={"q": "?", "language": "uz", "field": {"ec": 3}}, headers={"x-forwarded-for": "203.0.113.90"})
+    assert "Kuchsiz sho‘rlangan" in FakeGemini.last["system_instruction"]
+    client.post("/chat", json={"q": "?", "language": "ru", "field": {"ec": 9.4}}, headers={"x-forwarded-for": "203.0.113.91"})
+    assert "Сильнозасолённая" in FakeGemini.last["system_instruction"]
