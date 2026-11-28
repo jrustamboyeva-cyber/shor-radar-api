@@ -3,7 +3,7 @@ import base64, io
 import httpx
 
 from history import router as history_router
-from chat import router as chat_router
+from chat import router as chat_router, gemini_reason
 from recommendations import router as recommendations_router
 import sentinel
 from security import BoundedCache, client_ip
@@ -108,7 +108,7 @@ async def verify_integrations(request: Request):
                         "model": model,
                         "system_instruction": system_text,
                         "input": prompt,
-                        "generation_config": {"max_output_tokens": 8, "temperature": 0}
+                        "generation_config": {"max_output_tokens": 64}
                     },
                 )
             verified = False
@@ -124,6 +124,7 @@ async def verify_integrations(request: Request):
 
             method = "interactions"
             http_status = response.status_code
+            reason = "" if verified else gemini_reason(response)
             if not verified and response.status_code not in (401, 403, 429):
                 async with httpx.AsyncClient(timeout=httpx.Timeout(35.0, connect=8.0)) as client:
                     fallback = await client.post(
@@ -132,10 +133,11 @@ async def verify_integrations(request: Request):
                         json={
                             "systemInstruction": {"parts": [{"text": system_text}]},
                             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                            "generationConfig": {"maxOutputTokens": 8, "temperature": 0}
+                            "generationConfig": {"maxOutputTokens": 64}
                         },
                     )
                 http_status = fallback.status_code
+                reason = gemini_reason(fallback) if fallback.status_code != 200 else reason
                 if fallback.status_code == 200:
                     try:
                         verified = any(
@@ -152,7 +154,10 @@ async def verify_integrations(request: Request):
                 "status": "verified" if verified else "error",
                 "verified": verified,
                 "http_status": http_status,
-                "method": method if verified else None
+                "method": method if verified else None,
+                "model": model,
+                # Google's short error text (never contains the key) so a 400/404 can be diagnosed
+                "reason": None if verified else (reason or None),
             }
         except httpx.TimeoutException:
             results["gemini"] = {"status": "timeout", "verified": False}
