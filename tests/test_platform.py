@@ -240,3 +240,75 @@ def test_chat_context_carries_computed_salinity_class(monkeypatch):
     assert "Kuchsiz sho‘rlangan" in FakeGemini.last["system_instruction"]
     client.post("/chat", json={"q": "?", "language": "ru", "field": {"ec": 9.4}}, headers={"x-forwarded-for": "203.0.113.91"})
     assert "Сильнозасолённая" in FakeGemini.last["system_instruction"]
+
+
+# ---------- salinity map ----------
+import salinity_map  # noqa: E402
+
+PNG_1PX = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                        "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+
+
+class FakeProcess:
+    bodies = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, **kwargs):
+        FakeProcess.bodies.append(kwargs.get("json"))
+        return httpx.Response(200, request=httpx.Request("POST", url), content=PNG_1PX, headers={"content-type": "image/png"})
+
+
+def test_map_returns_png_bounds_and_legend(monkeypatch):
+    async def fake_token():
+        return "t"
+    monkeypatch.setattr(sentinel, "token", fake_token)
+    monkeypatch.setattr(salinity_map.httpx, "AsyncClient", FakeProcess)
+    salinity_map._cache.clear()
+    FakeProcess.bodies = []
+    polygon = [[41.30, 60.90], [41.30, 60.91], [41.31, 60.91], [41.31, 60.90]]
+    first = client.post("/map", json={"polygon": polygon})
+    second = client.post("/map", json={"polygon": polygon})
+    data = first.json()
+    assert first.status_code == 200 and data["image"].startswith("data:image/png;base64,")
+    assert data["bounds"] == [[41.30, 60.90], [41.31, 60.91]]
+    assert 50 <= data["width"] <= 512 and data["pixel_m"] == 10
+    assert {item["key"] for item in data["legend"]} >= {"si1", "si5", "veg", "cloud"}
+    body = FakeProcess.bodies[0]
+    assert body["input"]["bounds"]["geometry"]["type"] == "Polygon"
+    assert body["input"]["data"][0]["dataFilter"]["mosaickingOrder"] == "leastCC"
+    assert second.json() == data and len(FakeProcess.bodies) == 1  # cached
+
+
+def test_map_point_mode_and_validation(monkeypatch):
+    async def fake_token():
+        return "t"
+    monkeypatch.setattr(sentinel, "token", fake_token)
+    monkeypatch.setattr(salinity_map.httpx, "AsyncClient", FakeProcess)
+    salinity_map._cache.clear()
+    data = client.post("/map", json={"lat": 41.35, "lon": 60.83}).json()
+    (s, w), (n, e) = data["bounds"]
+    assert s < 41.35 < n and w < 60.83 < e and data["width"] == data["height"] == 40
+    assert client.post("/map", json={"lat": 41.35, "lon": 60.83, "days": 2}).status_code == 422
+    assert client.post("/map", json={}).status_code == 422
+
+
+def test_map_upstream_error_is_502(monkeypatch):
+    async def fake_token():
+        return "t"
+
+    class Broken(FakeProcess):
+        async def post(self, url, **kwargs):
+            return httpx.Response(400, request=httpx.Request("POST", url), json={"error": "bad evalscript"})
+    monkeypatch.setattr(sentinel, "token", fake_token)
+    monkeypatch.setattr(salinity_map.httpx, "AsyncClient", Broken)
+    salinity_map._cache.clear()
+    r = client.post("/map", json={"lat": 41.0, "lon": 60.0})
+    assert r.status_code == 502 and "HTTP 400" in r.json()["detail"]
