@@ -5,6 +5,7 @@ import httpx
 from history import router as history_router
 from chat import router as chat_router, gemini_reason
 from recommendations import router as recommendations_router
+from salinity_map import router as map_router
 import sentinel
 from security import BoundedCache, client_ip
 
@@ -24,6 +25,7 @@ app.add_middleware(CORSMiddleware, allow_origins=_origins or ["*"], allow_method
 app.include_router(history_router)
 app.include_router(chat_router)
 app.include_router(recommendations_router)
+app.include_router(map_router)
 _cache = BoundedCache(max_items=1024, ttl_seconds=12 * 3600)
 _verify_attempts = {}
 VERIFY_COOLDOWN_SECONDS = 30
