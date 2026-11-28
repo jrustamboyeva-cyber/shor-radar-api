@@ -211,3 +211,23 @@ def test_first_verify_is_allowed_right_after_boot(monkeypatch):
     first = client.post("/health/verify", headers={"x-forwarded-for": "203.0.113.50"})
     second = client.post("/health/verify", headers={"x-forwarded-for": "203.0.113.50"})
     assert first.status_code == 200 and second.status_code == 429
+
+
+class FakeGeminiError(FakeGemini):
+    async def post(self, url, **kwargs):
+        request = httpx.Request("POST", url)
+        return httpx.Response(400, request=request, json={"error": {"code": 400, "status": "INVALID_ARGUMENT",
+            "message": "API key not valid. Please pass a valid API key. AIzaSyFAKEFAKEFAKEFAKEFAKEFAKE12"}})
+
+
+def test_gemini_error_reason_is_reported_without_key(monkeypatch):
+    monkeypatch.setattr(chat, "KEY", "test-key")
+    monkeypatch.setattr(chat.httpx, "AsyncClient", FakeGeminiError)
+    r = client.post("/chat", json={"q": "salom", "language": "uz"})
+    assert r.status_code == 502
+    assert "INVALID_ARGUMENT" in r.json()["detail"] and "AIza" not in r.json()["detail"]
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeGeminiError)
+    data = client.post("/health/verify", headers={"x-forwarded-for": "203.0.113.77"}).json()["integrations"]["gemini"]
+    assert data["http_status"] == 400 and "API key not valid" in data["reason"] and "AIza" not in data["reason"]

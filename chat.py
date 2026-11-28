@@ -1,4 +1,5 @@
 import os
+import re
 import httpx
 from fastapi import APIRouter, Body, HTTPException, Request
 
@@ -40,8 +41,24 @@ ERRORS = {
 }
 
 
-def _err(status: int, code: str, language: str):
-    raise HTTPException(status, ERRORS[code].get(language, ERRORS[code]["uz"]))
+def gemini_reason(response) -> str:
+    """Short, safe description of a Gemini error response (status + Google's message).
+    Google's error messages never contain the API key; anything key-like is masked anyway."""
+    if response is None:
+        return ""
+    try:
+        error = response.json().get("error", {})
+        text = f"{error.get('status') or ''} {error.get('message') or ''}".strip()
+    except (ValueError, AttributeError):
+        text = response.text or ""
+    text = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "***", text)
+    return text[:240]
+
+
+def _err(status: int, code: str, language: str, reason: str = ""):
+    message = ERRORS[code].get(language, ERRORS[code]["uz"])
+    raise HTTPException(status, f"{message} ({reason})" if reason else message)
+
 
 SYSTEM = (
     "Sen SHO'R RADAR platformasining Sho'r Agronom yordamchisisan. "
@@ -137,7 +154,7 @@ async def chat(req: Request, payload: dict = Body(...)):
     }
 
     try:
-        timeout = httpx.Timeout(connect=8.0, read=18.0, write=10.0, pool=8.0)
+        timeout = httpx.Timeout(connect=8.0, read=25.0, write=10.0, pool=8.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 INTERACTIONS_URL,
@@ -175,7 +192,7 @@ async def chat(req: Request, payload: dict = Body(...)):
             "generationConfig": {"temperature": 0.4, "maxOutputTokens": 300}
         }
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(connect=8.0, read=24.0, write=10.0, pool=8.0)) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(connect=8.0, read=30.0, write=10.0, pool=8.0)) as client:
                 fallback = await client.post(
                     GENERATE_URL.format(model=MODEL),
                     headers={"x-goog-api-key": KEY, "Content-Type": "application/json"},
@@ -194,7 +211,10 @@ async def chat(req: Request, payload: dict = Body(...)):
             elif fallback.status_code == 429:
                 _err(503, "quota", language)
             else:
-                print("Gemini generateContent error:", fallback.status_code, fallback.text[:300], flush=True)
+                fallback_reason = gemini_reason(fallback)
+                print("Gemini generateContent error:", fallback.status_code, fallback_reason, flush=True)
+                if fallback.status_code in (400, 404):
+                    _err(502, "failed", language, f"HTTP {fallback.status_code}: {fallback_reason}")
         except httpx.TimeoutException:
             _err(504, "timeout", language)
         except httpx.HTTPError:
@@ -208,8 +228,9 @@ async def chat(req: Request, payload: dict = Body(...)):
             _err(503, "quota", language)
         if upstream_status == 503:
             _err(503, "busy", language)
+        reason = gemini_reason(response)
         if response is not None:
-            print("Gemini Interactions API error:", response.status_code, response.text[:300], flush=True)
-        _err(502, "failed", language)
+            print("Gemini Interactions API error:", response.status_code, reason, flush=True)
+        _err(502, "failed", language, f"HTTP {upstream_status}: {reason}" if reason else "")
 
     return {"answer": answer, "left": max(0, LIMIT - _cnt.get(day_key)), "model": MODEL}
