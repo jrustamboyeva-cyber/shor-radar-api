@@ -3,6 +3,7 @@ import re
 import httpx
 from fastapi import APIRouter, Body, HTTPException, Request
 
+from recommendations import T as REC_T, salinity_class
 from security import DailyCounter, client_ip
 
 router = APIRouter()
@@ -68,7 +69,11 @@ SYSTEM = (
     "SI va NDVI tuproq EC qiymatini bevosita o'lchamasligini, laboratoriya yoki "
     "kalibrlangan EC-metr bilan tasdiqlash kerakligini eslat. Aniq bilmasang, "
     "taxmin qilma va mahalliy agronom bilan maslahatlashishni ayt. "
-    "Pestitsid yoki boshqa kimyoviy vositalarning xavfli dozalarini tavsiya qilma."
+    "Pestitsid yoki boshqa kimyoviy vositalarning xavfli dozalarini tavsiya qilma. "
+    "Dala ma'lumotlarida 'sho'rlanish darajasi' berilgan bo'lsa, aynan shu darajani ishlat: "
+    "uni o'zing qayta baholama va boshqacha nomlama. "
+    "Javobni qisqa yoz (8-10 qatorgacha), oddiy so'zlar bilan; faqat **qalin** va '- ' ro'yxat belgilarini ishlat, "
+    "jadval va sarlavha (#) ishlatma."
 )
 
 LANGUAGE_INSTRUCTIONS = {
@@ -123,6 +128,14 @@ async def chat(req: Request, payload: dict = Body(...)):
             field.get("groundwater_m", "mavjud emas"),
         )
     )
+    # The class is computed here (FAO: <2, 2-4, 4-8, 8-16, >16 dS/m) so the model
+    # cannot mislabel it, e.g. call 3 dS/m "moderate".
+    try:
+        ec_value = float(field.get("ec")) if field.get("ec") is not None else None
+    except (TypeError, ValueError):
+        ec_value = None
+    if ec_value is not None and ec_value >= 0:
+        context += " Sho'rlanish darajasi (FAO, EC bo'yicha hisoblangan): %s." % REC_T[language][salinity_class(ec_value)]
 
     transcript = []
     history = payload.get("history") or []
