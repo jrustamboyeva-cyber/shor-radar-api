@@ -9,7 +9,7 @@ from security import DailyCounter, client_ip
 router = APIRouter()
 
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
 # Matches the FREE plan promise in the apps (10 questions per day).
 LIMIT = int(os.environ.get("CHAT_DAILY_LIMIT", "10"))
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
