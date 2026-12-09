@@ -42,7 +42,7 @@ def health():
 def integration_health():
     # Never return credentials or connection strings from this public endpoint.
     gemini_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
-    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
     copernicus_credentials = sentinel.credentials_configured()
     database_url = os.environ.get("DATABASE_URL", "").strip()
 
@@ -97,7 +97,7 @@ async def verify_integrations(request: Request):
     }
 
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
     if gemini_key:
         prompt = "Reply with OK."
         system_text = "You are a short integration health check. Reply only OK."
