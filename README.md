@@ -8,7 +8,7 @@ SHO‘R RADAR uchun FastAPI server: Sentinel-2 ko‘rsatkichlari, sug‘orish va
 |---|---|---|
 | `CDSE_CLIENT_ID`, `CDSE_CLIENT_SECRET` | Sentinel-2 uchun | Copernicus Data Space OAuth client |
 | `GEMINI_API_KEY` | AI uchun | Google AI Studio kaliti. Faqat serverda saqlanadi |
-| `GEMINI_MODEL` | yo‘q | Standart: `gemini-3.8-flash`. `/health/verify` bilan tekshiring |
+| `GEMINI_MODEL` | yo‘q | Standart: `gemini-2.5-flash`. `/health/verify` bilan tekshiring |
 | `CHAT_DAILY_LIMIT` | yo‘q | IP bo‘yicha kunlik savollar soni, standart 10 |
 | `TRUSTED_PROXY_HOPS` | yo‘q | `X-Forwarded-For` ga qo‘shadigan proksilar soni. Render uchun 1 |
 | `CORS_ORIGINS` | yo‘q | Vergul bilan ajratilgan ruxsat etilgan manbalar, standart `*` |
