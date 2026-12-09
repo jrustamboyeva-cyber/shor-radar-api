@@ -9,7 +9,8 @@ from security import DailyCounter, client_ip
 router = APIRouter()
 
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+MODEL = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
 # Matches the FREE plan promise in the apps (10 questions per day).
 LIMIT = int(os.environ.get("CHAT_DAILY_LIMIT", "10"))
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -205,12 +206,23 @@ async def chat(req: Request, payload: dict = Body(...)):
             "generationConfig": {"temperature": 0.4, "maxOutputTokens": 300}
         }
         try:
+            response_model = MODEL
             async with httpx.AsyncClient(timeout=httpx.Timeout(connect=8.0, read=30.0, write=10.0, pool=8.0)) as client:
                 fallback = await client.post(
                     GENERATE_URL.format(model=MODEL),
                     headers={"x-goog-api-key": KEY, "Content-Type": "application/json"},
                     json=fallback_body,
                 )
+                # Recover from a stale/invalid Render GEMINI_MODEL value without
+                # requiring an environment change or interrupting the chat.
+                if fallback.status_code in (400, 404) and MODEL != DEFAULT_GEMINI_MODEL:
+                    fallback = await client.post(
+                        GENERATE_URL.format(model=DEFAULT_GEMINI_MODEL),
+                        headers={"x-goog-api-key": KEY, "Content-Type": "application/json"},
+                        json=fallback_body,
+                    )
+                    if fallback.status_code == 200:
+                        response_model = DEFAULT_GEMINI_MODEL
             if fallback.status_code == 200:
                 payload_out = fallback.json()
                 answer = "".join(
@@ -246,4 +258,4 @@ async def chat(req: Request, payload: dict = Body(...)):
             print("Gemini Interactions API error:", response.status_code, reason, flush=True)
         _err(502, "failed", language, f"HTTP {upstream_status}: {reason}" if reason else "")
 
-    return {"answer": answer, "left": max(0, LIMIT - _cnt.get(day_key)), "model": MODEL}
+    return {"answer": answer, "left": max(0, LIMIT - _cnt.get(day_key)), "model": locals().get("response_model", MODEL)}
