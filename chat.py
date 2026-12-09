@@ -184,6 +184,7 @@ async def chat(req: Request, payload: dict = Body(...)):
         response = None
 
     answer = ""
+    response_model = MODEL
     if response is not None and response.status_code == 200:
         try:
             data = response.json()
@@ -206,7 +207,6 @@ async def chat(req: Request, payload: dict = Body(...)):
             "generationConfig": {"temperature": 0.4, "maxOutputTokens": 300}
         }
         try:
-            response_model = MODEL
             async with httpx.AsyncClient(timeout=httpx.Timeout(connect=8.0, read=30.0, write=10.0, pool=8.0)) as client:
                 fallback = await client.post(
                     GENERATE_URL.format(model=MODEL),
@@ -258,4 +258,4 @@ async def chat(req: Request, payload: dict = Body(...)):
             print("Gemini Interactions API error:", response.status_code, reason, flush=True)
         _err(502, "failed", language, f"HTTP {upstream_status}: {reason}" if reason else "")
 
-    return {"answer": answer, "left": max(0, LIMIT - _cnt.get(day_key)), "model": locals().get("response_model", MODEL)}
+    return {"answer": answer, "left": max(0, LIMIT - _cnt.get(day_key)), "model": response_model}
