@@ -76,6 +76,31 @@ def test_chat_limit_cannot_be_bypassed_with_forged_header(monkeypatch):
     assert codes == [200, 200, 429]
 
 
+class FakeGeminiModelFallback(FakeGemini):
+    urls = []
+
+    async def post(self, url, **kwargs):
+        self.__class__.urls.append(url)
+        request = httpx.Request("POST", url)
+        if len(self.__class__.urls) < 3:
+            return httpx.Response(404, request=request, json={"error": {"status": "NOT_FOUND", "message": "model not found"}})
+        return httpx.Response(200, request=request, json={
+            "candidates": [{"content": {"parts": [{"text": "Fallback javob"}]}}]})
+
+
+def test_chat_retries_stable_model_when_render_model_is_invalid(monkeypatch):
+    monkeypatch.setattr(chat, "KEY", "test-key")
+    monkeypatch.setattr(chat, "MODEL", "invalid-model")
+    monkeypatch.setattr(chat.httpx, "AsyncClient", FakeGeminiModelFallback)
+    FakeGeminiModelFallback.urls = []
+    response = client.post("/chat", json={"q": "Salom", "language": "uz"},
+                           headers={"x-forwarded-for": "203.0.113.123"})
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Fallback javob"
+    assert response.json()["model"] == chat.DEFAULT_GEMINI_MODEL
+    assert FakeGeminiModelFallback.urls[-1].endswith("/models/gemini-2.5-flash:generateContent")
+
+
 def test_chat_without_key_reports_in_requested_language(monkeypatch):
     monkeypatch.setattr(chat, "KEY", "")
     r = client.post("/chat", json={"q": "?", "language": "ru"})

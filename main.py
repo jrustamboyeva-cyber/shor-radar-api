@@ -29,6 +29,7 @@ app.include_router(map_router)
 _cache = BoundedCache(max_items=1024, ttl_seconds=12 * 3600)
 _verify_attempts = {}
 VERIFY_COOLDOWN_SECONDS = 30
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 
 @app.api_route("/", methods=["GET", "HEAD"])
 def root():
@@ -42,7 +43,7 @@ def health():
 def integration_health():
     # Never return credentials or connection strings from this public endpoint.
     gemini_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
-    gemini_model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    gemini_model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
     copernicus_credentials = sentinel.credentials_configured()
     database_url = os.environ.get("DATABASE_URL", "").strip()
 
@@ -97,7 +98,7 @@ async def verify_integrations(request: Request):
     }
 
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash").strip()
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
     if gemini_key:
         prompt = "Reply with OK."
         system_text = "You are a short integration health check. Reply only OK."
@@ -138,6 +139,19 @@ async def verify_integrations(request: Request):
                             "generationConfig": {"maxOutputTokens": 64}
                         },
                     )
+                    # An old/invalid GEMINI_MODEL setting must not block the default model.
+                    if fallback.status_code in (400, 404) and model != DEFAULT_GEMINI_MODEL:
+                        fallback = await client.post(
+                            f"https://generativelanguage.googleapis.com/v1beta/models/{DEFAULT_GEMINI_MODEL}:generateContent",
+                            headers={"x-goog-api-key": gemini_key, "Content-Type": "application/json"},
+                            json={
+                                "systemInstruction": {"parts": [{"text": system_text}]},
+                                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                                "generationConfig": {"maxOutputTokens": 64}
+                            },
+                        )
+                        if fallback.status_code == 200:
+                            model = DEFAULT_GEMINI_MODEL
                 http_status = fallback.status_code
                 reason = gemini_reason(fallback) if fallback.status_code != 200 else reason
                 if fallback.status_code == 200:
